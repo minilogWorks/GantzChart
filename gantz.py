@@ -1,3 +1,4 @@
+import json
 import tkinter as tk
 from tkinter import ttk, messagebox, colorchooser, filedialog
 import matplotlib.pyplot as plt
@@ -113,6 +114,8 @@ class TimelineGUI:
         action_frame.pack(fill=tk.X, pady=10)
         ttk.Button(action_frame, text="Update Timeline", command=self.update_timeline).pack(side=tk.LEFT, padx=5)
         ttk.Button(action_frame, text="Export as PNG", command=self.export_png).pack(side=tk.LEFT, padx=5)
+        ttk.Button(action_frame, text="Export Profile", command=self.export_profile).pack(side=tk.LEFT, padx=5)
+        ttk.Button(action_frame, text="Import Profile", command=self.import_profile).pack(side=tk.LEFT, padx=5)
 
         # ----- Matplotlib figure for timeline -----
         self.fig = Figure(figsize=(7, 4), dpi=100)
@@ -160,6 +163,100 @@ class TimelineGUI:
             })
             self.tree.insert("", tk.END, iid=str(task_id), values=(name, start, end, color))
             self.next_id += 1
+
+    def _refresh_task_tree(self):
+        for item in self.tree.get_children():
+            self.tree.delete(item)
+        for task in self.tasks:
+            self.tree.insert("", tk.END, iid=str(task["id"]), values=(task["name"], task["start"], task["end"], task["color"]))
+
+    def _build_profile_data(self):
+        return {
+            "tasks": self.tasks,
+            "next_id": self.next_id,
+            "font_family": self.font_family,
+            "font_size": self.font_size,
+            "font_weight": self.font_weight,
+            "auto_range": self.auto_range_var.get(),
+            "user_min_week": self.user_min_week.get(),
+            "user_max_week": self.user_max_week.get(),
+        }
+
+    def _apply_profile_data(self, profile_data):
+        tasks = profile_data.get("tasks", [])
+        if not isinstance(tasks, list):
+            raise ValueError("Invalid profile: tasks must be a list")
+
+        cleaned_tasks = []
+        for index, task in enumerate(tasks, start=1):
+            if not isinstance(task, dict):
+                raise ValueError(f"Invalid task at position {index}")
+            cleaned_tasks.append({
+                "id": int(task.get("id", index)),
+                "name": str(task["name"]),
+                "start": float(task["start"]),
+                "end": float(task["end"]),
+                "color": str(task.get("color", "#1f77b4")),
+            })
+
+        self.tasks = cleaned_tasks
+        self.next_id = int(profile_data.get("next_id", (max((task["id"] for task in cleaned_tasks), default=0) + 1)))
+        self.font_family = str(profile_data.get("font_family", self.font_family))
+        self.font_size = int(profile_data.get("font_size", self.font_size))
+        self.font_weight = str(profile_data.get("font_weight", self.font_weight))
+
+        min_week = profile_data.get("user_min_week", None)
+        max_week = profile_data.get("user_max_week", None)
+        if min_week is None:
+            self.user_min_week.set(0.0)
+        else:
+            self.user_min_week.set(float(min_week))
+        if max_week is None:
+            self.user_max_week.set(0.0)
+        else:
+            self.user_max_week.set(float(max_week))
+
+        self.font_family_var.set(self.font_family)
+        self.font_size_var.set(self.font_size)
+        self.bold_var.set(self.font_weight == "bold")
+
+        self.auto_range_var.set(bool(profile_data.get("auto_range", True)))
+        self.toggle_auto_range()
+
+        self._refresh_task_tree()
+        self.update_timeline()
+
+    def export_profile(self):
+        file_path = filedialog.asksaveasfilename(
+            defaultextension=".json",
+            filetypes=[("JSON files", "*.json")],
+            title="Export Profile"
+        )
+        if not file_path:
+            return
+
+        try:
+            with open(file_path, "w", encoding="utf-8") as file_handle:
+                json.dump(self._build_profile_data(), file_handle, indent=2)
+            messagebox.showinfo("Exported", f"Profile saved to {file_path}")
+        except OSError as error:
+            messagebox.showerror("Export failed", f"Could not save profile:\n{error}")
+
+    def import_profile(self):
+        file_path = filedialog.askopenfilename(
+            filetypes=[("JSON files", "*.json")],
+            title="Import Profile"
+        )
+        if not file_path:
+            return
+
+        try:
+            with open(file_path, "r", encoding="utf-8") as file_handle:
+                profile_data = json.load(file_handle)
+            self._apply_profile_data(profile_data)
+            messagebox.showinfo("Imported", f"Profile loaded from {file_path}")
+        except (OSError, json.JSONDecodeError, ValueError) as error:
+            messagebox.showerror("Import failed", f"Could not load profile:\n{error}")
 
     def add_task_dialog(self):
         self._task_dialog("Add New Task", None)
